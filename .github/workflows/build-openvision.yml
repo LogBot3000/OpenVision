@@ -12,10 +12,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen and Metal Toolchain
-        run: |
-          brew install xcodegen
-          xcodebuild -downloadComponent MetalToolchain
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
       - name: Prepare Configs from examples
         run: |
@@ -44,7 +42,8 @@ jobs:
             -skipPackagePluginValidation \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO | tee build.log || (grep -E "error:|fatal error:" build.log && exit 1)
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build.log || (grep -E "error:|fatal error:" build.log && exit 1)
 
       - name: Package IPA
         run: |
