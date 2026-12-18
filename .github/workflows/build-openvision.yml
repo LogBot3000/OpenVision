@@ -3,60 +3,39 @@ name: Build OpenVision IPA
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   build:
     runs-on: macos-15
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Select latest Xcode if available
+      - name: Select Xcode 26
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.3'
+
+      - name: Verify Xcode and Swift versions
         run: |
-          LATEST_XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
-          echo "Selecting $LATEST_XCODE"
-          sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
-          swift --version
+          xcodebuild -version
+          xcrun swift --version
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - name: Prepare Configs from examples
         run: |
-          for f in $(find . -name "*.example"); do
+          find . -name "*.example" -type f -print0 |
+          while IFS= read -r -d '' f; do
             target="${f%.example}"
             if [ ! -f "$target" ]; then
               cp "$f" "$target"
               echo "Created $target from $f"
             fi
           done
-
-      - name: Patch mlx-swift if Swift < 6.3
-        run: |
-          SWIFT_VER=$(swift --version | grep -oE 'Swift version [0-9]+\.[0-9]+' | awk '{print $3}')
-          echo "Detected Swift version: $SWIFT_VER"
-          if [[ "$SWIFT_VER" != "6.3"* ]]; then
-            echo "Swift 6.3 not found; cloning and patching mlx-swift locally..."
-            git clone https://github.com Vendor/mlx-swift
-            git -C Vendor/mlx-swift checkout 9c3a80a4ce8be105540e378c2a703bfc9de57f25
-            git -C Vendor/mlx-swift submodule update --init --recursive
-            sed -i '' 's/swift-tools-version: *6\.3\(\.0\)\?/swift-tools-version: 6.2/g' Vendor/mlx-swift/Package.swift
-            
-            python3 - << 'EOF'
-          import re
-          with open("project.yml", "r") as f:
-              content = f.read()
-          # Replace remote mlx-swift package definition in project.yml with local path
-          content = re.sub(
-              r'url:\s*https://github\.com/PrismML-Eng/mlx-swift(?:\.git)?\s*\n(?:\s*(?:branch|revision|from|exactVersion|majorVersion|minorVersion):[^\n]*\n)*',
-              'path: Vendor/mlx-swift\n',
-              content
-          )
-          with open("project.yml", "w") as f:
-              f.write(content)
-          EOF
-          fi
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -76,12 +55,12 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            build | tee build.log || (grep -E "error:|fatal error:" build.log && exit 1)
+            build | tee build.log
 
       - name: Package IPA
         run: |
           mkdir -p Payload
-          cp -r build/Build/Products/Release-iphoneos/*.app Payload/
+          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
           zip -r OpenVision.ipa Payload
 
       - name: Upload IPA
@@ -89,3 +68,11 @@ jobs:
         with:
           name: OpenVision-IPA
           path: OpenVision.ipa
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Build-Log
+          path: build.log
+          if-no-files-found: ignore
