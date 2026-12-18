@@ -26,7 +26,12 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Prepare Configs from examples
+      - name: Prepare Configs and Inject Secrets
+        env:
+          T_ID: ${{ secrets.TEAM_ID }}
+          B_ID: ${{ secrets.BUNDLE_ID }}
+          M_ID: ${{ secrets.META_APP_ID }}
+          M_TOK: ${{ secrets.META_CLIENT_TOKEN }}
         run: |
           find . -name "*.example" -type f -print0 |
           while IFS= read -r -d '' f; do
@@ -36,6 +41,14 @@ jobs:
               echo "Created $target from $f"
             fi
           done
+
+          cat > Config.xcconfig << EOF
+          DEVELOPMENT_TEAM = $T_ID
+          PRODUCT_BUNDLE_IDENTIFIER = $B_ID
+          META_APP_ID = $M_ID
+          CLIENT_TOKEN = $M_TOK
+          APP_LINK_URL_SCHEME = openvision
+          EOF
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -76,3 +89,4 @@ jobs:
           name: Build-Log
           path: build.log
           if-no-files-found: ignore
+
